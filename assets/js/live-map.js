@@ -682,10 +682,14 @@
     if (!keys?.length) return pointsForPath([run.stops[index].name, run.stops[index + 1].name], {
       serviceId: run.serviceId, isExpress: run.isExpress, direction
     });
-    return keys.flatMap(key => {
+    const points = [];
+    for (const key of keys) {
       const [service, from, to] = key.split('|');
-      return edgePoints(from, to, { serviceId: service[0], isExpress: service.endsWith('express'), direction });
-    });
+      const segment = edgePoints(from, to, { serviceId: service[0], isExpress: service.endsWith('express'), direction });
+      if (segment.length < 2) return [];
+      points.push(...segment);
+    }
+    return points;
   }
 
   function consistForRun(run) {

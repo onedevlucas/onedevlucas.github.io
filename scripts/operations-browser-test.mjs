@@ -228,7 +228,7 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 700 });
     await send('Page.navigate', { url: `${origin}/status.html?closedStation=Oakville%20City%20Airport&test-splash&test-stations=${scenario}` });
     await until('!!document.querySelector("#splash-screen")');
-    assert.equal(await evaluate('document.querySelector("#splash-version").textContent'), 'V83 - 11/22/26');
+    assert.equal(await evaluate('document.querySelector("#splash-version").textContent'), 'V84 - 12/14/26');
     const airport = `document.querySelector('[data-notice-id="airport"]')`;
     if (scenario === 'late') {
       await until('!document.querySelector("#splash-screen") && !!window.releaseOperations');
@@ -287,14 +287,34 @@ try {
     return trains.length > 0 && trains.every(train => !train.isExpress) &&
       BORailTripDebug.arrivalsForStation('Alpherst', date).length > 0;
   })()`), true);
+  assert.equal(await evaluate(`(() => {
+    const date = BORailTime.fromWallTime('2026-11-23', '08:00');
+    const start = BORailTime.serviceDay(date).anchor;
+    const patterns = new Map();
+    for (const run of BORailSchedule.buildScheduledRuns(date)) {
+      if (run.serviceId === 'A' && run.mode === 'rushAM') {
+        patterns.set([run.tag, run.origin, run.destination].join('|'), run);
+      }
+    }
+    return patterns.size === 6 && [...patterns.values()].every(run => run.stops.slice(1).every((stop, index) => {
+      const prior = run.stops[index];
+      const between = new Date(start + (prior.actualDepartureSec + stop.actualArrivalSec) * 500);
+      const train = BORailLiveMapDebug.getActiveTrainSnapshots(between).find(train => train.id === run.id);
+      return train?.previousStation === prior.name && train.nextStation === stop.name &&
+        Number.isFinite(train.x) && Number.isFinite(train.y);
+    }));
+  })()`), true, 'Live Map should render every leg of every new rush-hour A pattern');
+  await send('Page.navigate', { url: `${origin}/map-viewer.html?map=rush` });
+  await until('document.getElementById("mapImage")?.naturalWidth === 5000');
+  assert.match(await evaluate('document.getElementById("downloadMap").href'), /rush-hour-map\.pdf\?v=84$/);
   await send('Page.navigate', { url: `${origin}/map.html` });
   await until('document.querySelector(\'a[href="map-viewer.html?map=regular"] + .map-caption\')?.textContent === "7:30PM - 6:00AM & 9:30AM - 5:00PM Service Hours"');
   await until('!!navigator.serviceWorker.controller');
   assert.equal(await evaluate(`(async () => {
-    const cache = await caches.open('borail-v83');
+    const cache = await caches.open('borail-v84');
     const assets = ['assets/js/time.js', 'assets/js/schedule.js', 'assets/js/timetable.js', 'assets/js/status.js',
       'assets/css/timetable.css', 'assets/css/status.css', 'assets/js/pwa.js'];
-    const results = await Promise.all(assets.map(asset => cache.match(asset + '?v=83')));
+    const results = await Promise.all(assets.map(asset => cache.match(asset + '?v=84')));
     return results.every(Boolean);
   })()`), true, 'Release-specific assets should be available offline');
   assert.deepEqual(exceptions, []);

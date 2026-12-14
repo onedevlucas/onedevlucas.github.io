@@ -406,7 +406,7 @@ if (!BORAIL_CLOCK || !BORAIL_SERVICE) throw new Error('BORail time and service h
       if (client && ops && schedule) renderStationStatus(now, client, ops, schedule, operationState);
       host.innerHTML = state.statuses.map((stObj) => {
         const base = delaySignals[stObj.id] || { type: 'noservice', reason: 'No service information is available.' };
-        const override = client && schedule && ops.describeService(stObj.id, schedule.routesForDate(now),
+        const override = client && schedule && ops.describeService(stObj.id, schedule.routesForOperations(now),
           +now, client.snapshot, route => schedule.getEffectiveRoutePattern(route, BORAIL_SERVICE.context(now).mode));
         const signal = override || base;
         const svcName = stObj.nameHtml;

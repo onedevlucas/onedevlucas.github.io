@@ -1,7 +1,7 @@
 (function initializeMapViewer() {
   'use strict';
   const maps = {
-    rush: { title: 'Rush Hour Map', file: 'borail-flatlands-rush-hour-map' },
+    rush: { title: 'Rush Hour Map', file: 'borail-flatlands-rush-hour-map', version: '?v=84' },
     regular: { title: 'Regular Service Map', file: 'borail-flatlands-regular-service-map' },
     winter: { title: 'Winter Emergency Map', file: 'borail-flatlands-winter-emergency-map' },
     route: { title: 'Route Map', file: 'borail-flatlands-route-map' }
@@ -16,7 +16,7 @@
   const level = document.getElementById('mapZoomLevel');
   document.title = `BORail - ${map.title}`;
   document.getElementById('mapTitle').textContent = map.title;
-  document.getElementById('downloadMap').href = 'assets/maps/' + map.file + '.pdf';
+  document.getElementById('downloadMap').href = 'assets/maps/' + map.file + '.pdf' + (map.version || '');
   image.alt = `BORail ${map.title}`;
 
   let ready = false;
@@ -117,5 +117,5 @@
     loading.textContent = 'The map could not load. Return to Maps and try again, or use Download PDF.';
     viewport.setAttribute('aria-busy', 'false');
   });
-  image.src = 'assets/maps/' + map.file + '.png';
+  image.src = 'assets/maps/' + map.file + '.png' + (map.version || '');
 })();

@@ -22,7 +22,7 @@ export async function operationsSnapshot(env, now = Date.now()) {
 
 export function describeService(id, date, snapshot) {
   const mode = globalThis.BORailService.context(date).mode;
-  return OPS.describeService(id, schedule().routesForDate(date), date.getTime(), snapshot,
+  return OPS.describeService(id, schedule().routesForOperations(date), date.getTime(), snapshot,
     route => schedule().getEffectiveRoutePattern(route, mode));
 }
 

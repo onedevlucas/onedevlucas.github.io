@@ -3,15 +3,42 @@
 
   const airport = 'Oakville City Airport';
   const burlington = 'Burlington - University of NCU';
+
+  // Subdivide the authored directional guides at the new boarding stations.
+  // Each inserted point lies on the original polyline at the platform's map Y.
+  const existingGeometry = root.BORAIL_ID_ROUTE_GEOMETRY;
+  if (existingGeometry) {
+    const geometry = { ...existingGeometry };
+    function splitGuide(service, from, to, stations) {
+      let remaining = geometry[`${service}|${from}|${to}`];
+      for (const [station, y] of stations) {
+        const i = remaining.findIndex((point, index) => index &&
+          (remaining[index - 1][1] - y) * (point[1] - y) < 0);
+        if (i < 1) throw new Error(`A Line rail guide does not cross ${station}.`);
+        const [x0, y0] = remaining[i - 1];
+        const [x1, y1] = remaining[i];
+        const split = [x0 + (x1 - x0) * (y - y0) / (y1 - y0), y];
+        geometry[`${service}|${from}|${station}`] = [...remaining.slice(0, i), split];
+        remaining = [split, ...remaining.slice(i)];
+        from = station;
+      }
+      geometry[`${service}|${from}|${to}`] = remaining;
+    }
+    splitGuide('A-local', 'Cannon View', burlington, [['Rockcastle', 756], ['Willow Springs', 659]]);
+    splitGuide('A-local', burlington, 'Cannon View', [['Willow Springs', 659], ['Rockcastle', 756]]);
+    splitGuide('A-express', 'Port Williamson', 'Cannon View', [['Willow Springs', 659]]);
+    root.BORAIL_ID_ROUTE_GEOMETRY = Object.freeze(geometry);
+  }
+
   const rules = {
-    Newkirk: { 'F-local': 'Hoganville', 'F-express': 'Hoganville', 'S-express': burlington, 'A-local': burlington },
+    Newkirk: { 'F-local': 'Hoganville', 'F-express': 'Hoganville', 'S-express': burlington, 'A-local': burlington, 'A-express': burlington },
     'Berwick Hall': { 'G-local': 'Westpoint' },
     'Bradford Bay': { 'G-local': 'Bradford Square' },
     Kenilworth: { 'F-local': 'Atkinson Junction' },
     Boylston: { 'F-local': 'Brookfield Lawn' },
     Whitebranch: { 'F-express': 'New Cottage' },
     [burlington]: { 'S-local': 'Newkirk' },
-    'Port Williamson': { 'A-express': 'Willow Springs' },
+    'Port Williamson': { 'A-local': 'Willow Springs' },
     'Ralston-Finch East': { 'S-local': 'Vanderburg', 'S-express': 'Vanderburg' },
     'Veridia Nexus': { 'D-local': null },
     [airport]: { 'D-local': null, 'C-local': 'Fernwood' },
@@ -97,18 +124,6 @@
 
     let { stops, segmentTimes } = pattern;
     let changed = stops.some(name => closed.has(name));
-    let usesNewkirkBranch = false;
-    if (key === 'A-express' && closed.has('Mount River')) {
-      // The Mount River closure explicitly sends A Express onto the
-      // Newkirk branch. Retain the express stops on the common corridor.
-      const replacement = stops[0] === 'Port Williamson'
-        ? ['Newkirk', burlington] : [burlington, 'Newkirk'];
-      const atStart = stops[0] === 'Port Williamson';
-      stops = atStart ? [...replacement, ...stops.slice(1)] : [...stops.slice(0, -1), ...replacement];
-      segmentTimes = atStart ? [1.5, ...segmentTimes] : [...segmentTimes, 1.5];
-      usesNewkirkBranch = true;
-      changed = true;
-    }
     if (key === 'C-local' && closed.has(airport) && [stops[0], stops.at(-1)].includes(airport)) {
       const alternate = allRoutes.find(candidate => candidate.serviceId === 'C' && candidate.dir === route.dir &&
         [candidate.origin, candidate.destination].includes('Fernwood'));
@@ -120,7 +135,8 @@
 
     const trackStops = [...stops];
     const times = [...segmentTimes];
-    const nativeService = key === 'S-express' ? 'S-local' : usesNewkirkBranch ? 'A-local' : key;
+    const trackLegs = pattern.legs ? [...pattern.legs] : null;
+    const nativeService = key === 'S-express' ? 'S-local' : key;
     const start = trackStops[0];
     const end = trackStops.at(-1);
     for (const [terminal, atStart] of [[start, true], [end, false]]) {
@@ -128,7 +144,18 @@
       const replacement = rules[terminal]?.[key];
       if (replacement === null) return null;
       if (!replacement || trackStops.includes(replacement)) continue;
-      if (key === 'S-local' && terminal === burlington) {
+      if (trackLegs) {
+        // A temporary terminus can be on the track already, even if the normal run skips it.
+        const index = atStart ? 0 : trackLegs.length - 1;
+        const leg = trackLegs[index];
+        const split = leg.findIndex(rail => rail.split('|')[1] === replacement);
+        if (split > 0) {
+          const before = times[index] * split / leg.length;
+          trackStops.splice(index + 1, 0, replacement);
+          times.splice(index, 1, before, times[index] - before);
+          trackLegs.splice(index, 1, leg.slice(0, split), leg.slice(split));
+        }
+      } else if (key === 'S-local' && terminal === burlington) {
         const extension = ['Newkirk - Oak Street', 'Newkirk'];
         if (atStart) {
           trackStops.unshift(...extension.reverse());
@@ -145,14 +172,10 @@
           trackStops.splice(-1, 0, replacement);
           times.splice(-1, 1, 1.5, 1.5);
         }
-      } else if (key === 'A-express' && terminal === 'Port Williamson' && atStart) {
-        trackStops.splice(1, 0, replacement);
-        times.splice(0, 1, 1.5, 1.5);
       }
     }
 
-    const endpoint = terminal => usesNewkirkBranch && terminal === 'Newkirk' && closed.has(terminal)
-      ? burlington : closed.has(terminal) ? rules[terminal]?.[key] : terminal;
+    const endpoint = terminal => closed.has(terminal) ? rules[terminal]?.[key] : terminal;
     const from = endpoint(start);
     const to = endpoint(end);
     let first = trackStops.indexOf(from);
@@ -172,9 +195,7 @@
       const right = keep[index];
       const keys = [];
       for (let step = left; step < right; step++) {
-        const branch = usesNewkirkBranch && [trackStops[step], trackStops[step + 1]]
-          .some(name => name === burlington || name === 'Newkirk');
-        let path = basePath(trackStops[step], trackStops[step + 1], branch ? 'A-local' : key);
+        let path = trackLegs?.[step] || basePath(trackStops[step], trackStops[step + 1], key);
         if (!path.length) path = basePath(trackStops[step], trackStops[step + 1], nativeService);
         keys.push(...path);
       }
@@ -195,11 +216,12 @@
       type: shutdown.kind === 'system' ? 'system-closed' : 'admin-noservice', reason: shutdown.reason, endsAt: shutdown.endsAt
     };
     if (!state.stations.size) return null;
-    const relevant = routes.filter(route => serviceKey(route) === service);
-    const affected = relevant.filter(route => route.stops.some(name => state.stations.has(name)));
+    const relevant = routes.filter(route => serviceKey(route) === service)
+      .map(route => ({ route, pattern: effectivePattern(route) }));
+    const affected = relevant.filter(({ pattern }) => pattern.stops.some(name => state.stations.has(name)));
     if (!affected.length) return null;
-    const patterns = relevant.map(route => closurePattern(route, effectivePattern(route), state, routes, effectivePattern));
-    const reason = [...new Set(affected.flatMap(route => route.stops
+    const patterns = relevant.map(({ route, pattern }) => closurePattern(route, pattern, state, routes, effectivePattern));
+    const reason = [...new Set(affected.flatMap(({ pattern }) => pattern.stops
       .filter(name => state.stations.has(name))
       .map(name => `${name}: ${state.stations.get(name).reason}`)))].join(' · ');
     if (patterns.every(pattern => !pattern)) return { type: 'closure-noservice', reason };

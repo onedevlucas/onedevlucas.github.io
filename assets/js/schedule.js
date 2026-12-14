@@ -162,6 +162,32 @@ const SERVICE_META = {
   S: { color: '#c7c7cc', localIcon: 'assets/images/line-icons/s-local.png', expressIcon: 'assets/images/line-icons/s-express.png' }
 };
 
+const A_BURLINGTON = 'Burlington - University of NCU';
+const A_MAINLINE = ['Mount River', 'Talmedge Hill', 'Oakville Plaza', 'Oakville Exchange',
+  'Oakville City Airport', 'Radcliff Fields', 'Atkins Bridge', 'Cannon View', 'Rockcastle',
+  'Willow Springs', A_BURLINGTON, 'Newkirk'];
+const A_PORT_BRANCH = [...A_MAINLINE.slice(0, -2), 'Port Williamson'];
+
+function aRushPattern(track, skipped = []) {
+  const stops = track.filter(station => !skipped.includes(station));
+  const legs = [];
+  let leg = [];
+  for (let i = 1; i < track.length; i++) {
+    const from = track[i - 1];
+    const to = track[i];
+    // Use the existing directional branch and Radcliff bypass guides.
+    const expressGuide = [from, to].includes('Port Williamson') ||
+      [from, to].includes('Oakville City Airport') && [from, to].includes('Atkins Bridge');
+    leg.push(`A-${expressGuide ? 'express' : 'local'}|${from}|${to}`);
+    if (!skipped.includes(to)) {
+      legs.push(leg);
+      leg = [];
+    }
+  }
+  return { stops, legs, segmentTimes: legs.map(keys => keys.length * DEFAULT_SEGMENT_TIME) };
+}
+
+const A_EXPRESS_MAINLINE = A_MAINLINE.filter(station => station !== 'Radcliff Fields');
 const ROUTES = [
   { serviceId:'F', isExpress:false, tag:'LCL', dir:'NB', origin:'Kenilworth', destination:'Newkirk',
     stops:['Kenilworth','Garner','Atkinson Junction','Cambridge Central','Berwick Hall','Chelsea Bay','Bayview Park','Hoganville','Newkirk - Oak Street','Newkirk'] },
@@ -192,13 +218,17 @@ const ROUTES = [
     stops:['Newkirk','Newkirk - Oak Street','Burlington - University of NCU','Willow Springs','Rockcastle','Cannon View','Ralston-Finch East'] },
 
   { serviceId:'A', isExpress:false, tag:'LCL', dir:'NB', origin:'Mount River', destination:'Newkirk',
-    stops:['Mount River','Talmedge Hill','Oakville Plaza','Oakville Exchange','Oakville City Airport','Radcliff Fields','Atkins Bridge','Cannon View','Burlington - University of NCU','Newkirk'] },
+    ...aRushPattern(A_MAINLINE), regularStops: A_MAINLINE.filter(station => !['Rockcastle', 'Willow Springs'].includes(station)) },
   { serviceId:'A', isExpress:false, tag:'LCL', dir:'SB', origin:'Newkirk', destination:'Mount River',
-    stops:['Newkirk','Burlington - University of NCU','Cannon View','Atkins Bridge','Radcliff Fields','Oakville City Airport','Oakville Exchange','Oakville Plaza','Talmedge Hill','Mount River'] },
-  { serviceId:'A', isExpress:true, tag:'EXP', dir:'NB', origin:'Mount River', destination:'Port Williamson',
-    stops:['Mount River','Talmedge Hill','Oakville Plaza','Oakville Exchange','Oakville City Airport','Atkins Bridge','Cannon View','Willow Springs','Port Williamson'] },
-  { serviceId:'A', isExpress:true, tag:'EXP', dir:'SB', origin:'Port Williamson', destination:'Mount River',
-    stops:['Port Williamson','Cannon View','Atkins Bridge','Oakville City Airport','Oakville Exchange','Oakville Plaza','Talmedge Hill','Mount River'] },
+    ...aRushPattern([...A_MAINLINE].reverse()), regularStops: A_MAINLINE.filter(station => !['Rockcastle', 'Willow Springs'].includes(station)).reverse() },
+  { serviceId:'A', isExpress:false, tag:'LCL', dir:'NB', origin:'Mount River', destination:'Port Williamson', rushOnly:true,
+    ...aRushPattern(A_PORT_BRANCH, ['Rockcastle']) },
+  { serviceId:'A', isExpress:false, tag:'LCL', dir:'SB', origin:'Port Williamson', destination:'Mount River', rushOnly:true,
+    ...aRushPattern([...A_PORT_BRANCH].reverse(), ['Willow Springs', 'Rockcastle']) },
+  { serviceId:'A', isExpress:true, tag:'EXP', dir:'NB', origin:'Mount River', destination:'Newkirk',
+    ...aRushPattern(A_EXPRESS_MAINLINE, ['Talmedge Hill', 'Rockcastle']) },
+  { serviceId:'A', isExpress:true, tag:'EXP', dir:'SB', origin:'Newkirk', destination:'Mount River',
+    ...aRushPattern([...A_EXPRESS_MAINLINE].reverse(), ['Talmedge Hill', 'Rockcastle', 'Willow Springs']) },
 
   { serviceId:'D', isExpress:false, tag:'LCL', dir:'NB', origin:'Oakville City Airport', destination:'Veridia Nexus',
     stops:['Oakville City Airport','Veridia Nexus'], segmentTimes:[1.5] },
@@ -252,6 +282,11 @@ function passengerRoutesForDate(date = BORAIL_CLOCK.now()) {
   });
 }
 
+function routesForOperations(date) {
+  const mode = timeMode(date);
+  return routesForDate(date).filter(route => route.serviceId !== 'A' || isServiceAllowed(route, mode));
+}
+
 function timeModeForMinutes(nowMin) {
   return BORAIL_SERVICE.timeModeForMinutes(nowMin);
 }
@@ -274,15 +309,16 @@ function isServiceAllowed(route, mode) {
   }
 
   const isGenericRush = (mode === 'rushAM' || mode === 'rushPM');
-  if (!isGenericRush && route.isExpress) return false;
+  if (!isGenericRush && (route.isExpress || route.rushOnly)) return false;
 
   return true;
 }
 
 function getEffectiveRoutePattern(route, mode) {
-  const stops = [...route.stops];
-  const segmentTimes = route.segmentTimes ? [...route.segmentTimes] : segFor(stops);
   const isRush = mode === 'rushAM' || mode === 'rushPM';
+  const useRegularStops = !isRush && route.regularStops;
+  const stops = [...(useRegularStops || route.stops)];
+  const segmentTimes = route.segmentTimes && !useRegularStops ? [...route.segmentTimes] : segFor(stops);
 
   if (route.serviceId === 'A' && !route.isExpress && !isRush && mode !== 'winterEmergency') {
     const radcliffIndex = stops.indexOf('Radcliff Fields');
@@ -293,7 +329,7 @@ function getEffectiveRoutePattern(route, mode) {
     }
   }
 
-  return { stops, segmentTimes };
+  return { stops, segmentTimes, ...(isRush && route.legs ? { legs: route.legs } : {}) };
 }
 
 function getTrainDelayInfo(trainSeed, mode = 'local', stopCount = 2) {
@@ -402,12 +438,17 @@ function getRouteDepartureMinutes(routeDef, date = BORAIL_CLOCK.now(), options, 
   const dep = BORAIL_SERVICE.departureSlots(routeDef.serviceId, context.winterEmergency, date);
   const firstMinute = BORAIL_CLOCK.serviceDay(date).firstMinute;
 
-  const branchSeed = `${routeDef.serviceId}-${routeDef.tag}-${routeDef.origin}-${routeDef.destination}`;
+  // Branches share the original local slot phase. Express keeps its previous phase too.
+  const slotTerminal = routeDef.serviceId === 'A' && !context.winterEmergency
+    ? (routeDef.isExpress ? 'Port Williamson' : 'Newkirk') : null;
+  const slotOrigin = slotTerminal && routeDef.dir === 'SB' ? slotTerminal : routeDef.origin;
+  const slotDestination = slotTerminal && routeDef.dir === 'NB' ? slotTerminal : routeDef.destination;
+  const branchSeed = `${routeDef.serviceId}-${routeDef.tag}-${slotOrigin}-${slotDestination}`;
   const rng = seededRandom(branchSeed);
   const baseOffset = Math.floor(rng() * 3);
   const deps = dep.map(t => t + baseOffset);
 
-  return deps.map(t0 => {
+  const departures = deps.map(t0 => {
     let slottedDepartureTime = t0;
 
     if (mode !== 'winterEmergency' && !isSingleTrainShuttleRoute(routeDef)) {
@@ -425,6 +466,14 @@ function getRouteDepartureMinutes(routeDef, date = BORAIL_CLOCK.now(), options, 
     }
     return slottedDepartureTime;
   }).filter(minute => minute >= firstMinute && minute < 1440);
+  if (routeDef.serviceId !== 'A' || routeDef.isExpress || context.winterEmergency) return departures;
+  const rushIndex = { rushAM: 0, rushPM: 0 };
+  return departures.filter(minute => {
+    const departureMode = timeModeForMinutes(minute);
+    if (!(departureMode in rushIndex)) return !routeDef.rushOnly;
+    const portSlot = rushIndex[departureMode]++ % 2 === 1;
+    return portSlot === Boolean(routeDef.rushOnly);
+  });
 }
 
 function tripsForRoute(routeDef, mode = 'local', date = BORAIL_CLOCK.now()) {
@@ -674,6 +723,7 @@ function buildScheduledRuns(planningDate, includeExpress = true, options = {}) {
         departureMin,
         mode,
         dir: route.dir,
+        ...(effectiveRoute.legs ? { legs: effectiveRoute.legs } : {}),
         segmentTimes: effectiveRoute.segmentTimes,
         customDwellSeconds: route.customDwellSeconds || null,
         isSingleShuttle: false,
@@ -909,6 +959,6 @@ function plannerModeLabel(mode) {
 
 globalThis.BORailSchedule = Object.freeze({
   buildScheduledRuns, buildRunWindow, runsWithCurrentlyVisibleDelays, planningOptions, planBORailTrip, STATIONS, formatTripClock,
-  routesForDate, getEffectiveRoutePattern
+  routesForDate, routesForOperations, getEffectiveRoutePattern
 });
 

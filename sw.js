@@ -1,4 +1,4 @@
-const CACHE_NAME = 'borail-v83';
+const CACHE_NAME = 'borail-v84';
 const PUSH_META_CACHE = 'borail-push-meta-v1';
 const PUSH_META_URL = '/__borail_push_config__';
 
@@ -13,8 +13,11 @@ const VERSIONED_ASSETS = [
   'assets/js/timetable.js',
   'assets/js/live-map.js',
   'assets/js/status.js',
-  'assets/js/pwa.js'
-].map(asset => `${asset}?v=83`);
+  'assets/js/pwa.js',
+  'assets/js/map-viewer.js',
+  'assets/maps/borail-flatlands-rush-hour-map.pdf',
+  'assets/maps/borail-flatlands-rush-hour-map.png'
+].map(asset => `${asset}?v=84`);
 
 const CORE_ASSETS = [
   './',

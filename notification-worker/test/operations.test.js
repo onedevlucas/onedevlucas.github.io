@@ -40,11 +40,12 @@ test('B local and B Express use corrected station coordinates and onward geometr
 test('terminus rules compose and preserve rail paths and unaffected services', () => {
   const cases = [
     ['Newkirk', 'F-local', 'Hoganville'], ['Newkirk', 'F-express', 'Hoganville'],
-    ['Newkirk', 'A-local', 'Burlington - University of NCU'], ['Newkirk', 'S-express', 'Burlington - University of NCU'],
+    ['Newkirk', 'A-local', 'Burlington - University of NCU', 'Newkirk'],
+    ['Newkirk', 'A-express', 'Burlington - University of NCU'], ['Newkirk', 'S-express', 'Burlington - University of NCU'],
     ['Berwick Hall', 'G-local', 'Westpoint'], ['Bradford Bay', 'G-local', 'Bradford Square'],
     ['Kenilworth', 'F-local', 'Atkinson Junction', 'Kenilworth'], ['Boylston', 'F-local', 'Brookfield Lawn', 'Boylston'],
     ['Whitebranch', 'F-express', 'New Cottage'], ['Burlington - University of NCU', 'S-local', 'Newkirk'],
-    ['Port Williamson', 'A-express', 'Willow Springs'], ['Ralston-Finch East', 'S-local', 'Vanderburg'],
+    ['Port Williamson', 'A-local', 'Willow Springs', 'Port Williamson'], ['Ralston-Finch East', 'S-local', 'Vanderburg'],
     ['Ralston-Finch East', 'S-express', 'Vanderburg'], ['Veridia Nexus', 'D-local', null],
     ['Oakville City Airport', 'D-local', null], ['Oakville City Airport', 'C-local', 'Fernwood'],
     ['Leighton Castle', 'B-local', 'Oakville Plaza'], ['Leighton Castle', 'B-express', 'Oakville Plaza'],
@@ -65,6 +66,9 @@ test('terminus rules compose and preserve rail paths and unaffected services', (
     }
   }
   assert.equal(routes(operations(closed('Newkirk'), closed('Boylston'), closed('Kenilworth')), 'F-local').length, 0);
+  assert.deepEqual(routes(operations(closed('Newkirk')), 'A-local', 'Port Williamson'),
+    routes(ops.empty, 'A-local', 'Port Williamson'));
+  assert.deepEqual(routes(operations(closed('Port Williamson')), 'A-express'), routes(ops.empty, 'A-express'));
   assert.deepEqual(routes(operations(closed('Newkirk')), 'E-local'), routes(ops.empty, 'E-local'));
   const b = routes(operations(closed('Harrington City'), closed('Leighton Castle')), 'B-local');
   assert.ok(b.every(run => [run.origin, run.destination].sort().join('|') === 'Oakville Plaza|South Harrington'));
@@ -74,6 +78,67 @@ test('terminus rules compose and preserve rail paths and unaffected services', (
     !pathNames(run).includes('Roxbury Landing')));
   assert.ok(routes(operations(closed('Mount River')), 'A-express').every(run =>
     [run.origin, run.destination].sort().join('|') === 'Newkirk|Talmedge Hill'));
+});
+
+test('rush A locals alternate branches and all six directional patterns follow connected tracks', () => {
+  const airport = 'Oakville City Airport';
+  const burlington = 'Burlington - University of NCU';
+  const trunk = ['Mount River', 'Talmedge Hill', 'Oakville Plaza', 'Oakville Exchange', airport,
+    'Radcliff Fields', 'Atkins Bridge', 'Cannon View'];
+  const localNewkirk = [...trunk, 'Rockcastle', 'Willow Springs', burlington, 'Newkirk'];
+  const port = [...trunk, 'Willow Springs', 'Port Williamson'];
+  const express = ['Mount River', 'Oakville Plaza', 'Oakville Exchange', airport, 'Atkins Bridge',
+    'Cannon View', 'Willow Springs', burlington, 'Newkirk'];
+  const patterns = new Map([
+    ['LCL-Mount River-Newkirk', localNewkirk], ['LCL-Newkirk-Mount River', [...localNewkirk].reverse()],
+    ['LCL-Mount River-Port Williamson', port],
+    ['LCL-Port Williamson-Mount River', ['Port Williamson', ...[...trunk].reverse()]],
+    ['EXP-Mount River-Newkirk', express],
+    ['EXP-Newkirk-Mount River', express.filter(name => name !== 'Willow Springs').reverse()]
+  ]);
+  const a = schedule.buildScheduledRuns(at('08:00')).filter(run => run.serviceId === 'A');
+  const geometry = globalThis.BORAIL_ID_ROUTE_GEOMETRY;
+  for (const mode of ['rushAM', 'rushPM']) {
+    const peak = a.filter(run => run.mode === mode);
+    const keys = new Set();
+    for (const run of peak) {
+      const key = `${run.tag}-${run.origin}-${run.destination}`;
+      keys.add(key);
+      assert.deepEqual(pathNames(run), patterns.get(key));
+      let previousEnd;
+      run.legs.forEach((leg, index) => {
+        assert.equal(leg[0].split('|')[1], run.stops[index].name);
+        assert.equal(leg.at(-1).split('|')[2], run.stops[index + 1].name);
+        for (const key of leg) {
+          const points = geometry[key];
+          assert.ok(points?.length > 1, key);
+          if (previousEnd) assert.ok(Math.hypot(previousEnd[0] - points[0][0], previousEnd[1] - points[0][1]) < 2, key);
+          previousEnd = points.at(-1);
+        }
+      });
+    }
+    assert.deepEqual(keys, new Set(patterns.keys()));
+    const [start, end] = mode === 'rushAM' ? [360, 570] : [1020, 1170];
+    const originalSlots = globalThis.BORailService.departureSlots('A', false, at('08:00'))
+      .filter(minute => minute >= 360 && minute < end);
+    for (const dir of ['NB', 'SB']) {
+      const locals = peak.filter(run => run.dir === dir && !run.isExpress).sort((a, b) => a.departureMin - b.departureMin);
+      assert.equal(locals.length, originalSlots.filter(minute => minute >= start).length);
+      locals.forEach((run, index) => {
+        assert.equal(dir === 'NB' ? run.destination : run.origin, index % 2 ? 'Port Williamson' : 'Newkirk');
+        if (index) assert.equal(run.departureMin - locals[index - 1].departureMin, 7);
+      });
+    }
+  }
+  const regular = [...trunk.filter(name => name !== 'Radcliff Fields'), burlington, 'Newkirk'];
+  for (const run of a.filter(run => run.mode === 'local')) {
+    assert.equal(run.isExpress, false);
+    assert.deepEqual(pathNames(run), run.dir === 'NB' ? regular : [...regular].reverse());
+  }
+  const winterDay = globalThis.BORailService.winterEmergencyDatesForSeason(2026)[0];
+  const winter = schedule.buildScheduledRuns(clock.fromWallTime(winterDay, '08:00')).filter(run => run.serviceId === 'A');
+  assert.ok(winter.length);
+  assert.ok(winter.every(run => !run.isExpress && [run.origin, run.destination].includes('Newkirk')));
 });
 
 test('active edits preserve completed stops and express edits can use connected local tracks', () => {
