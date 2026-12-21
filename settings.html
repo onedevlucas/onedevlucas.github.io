@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/images/branding/apple-touch-icon-v79.png" />
   <link rel="icon" type="image/png" href="assets/images/branding/favicon.png" />
-  <link rel="stylesheet" href="assets/css/settings.css" />
+  <link rel="stylesheet" href="assets/css/settings.css?v=admin-game" />
   <link rel="stylesheet" href="assets/css/winter-emergency.css" />
   <link rel="stylesheet" href="assets/css/app-shell.css" />
 </head>
@@ -141,6 +141,11 @@
           <h2>Operations Control</h2>
           <button type="button" id="adminLogout">Sign Out</button>
         </div>
+        <button type="button" id="openAdminGame" class="primary-button">Go to Family Feud</button>
+        <dialog id="adminGame" aria-label="Family Feud">
+          <button type="button" id="closeAdminGame" aria-label="Close game and return to Admin">Back to Admin</button>
+          <iframe title="Family Feud game board" sandbox="allow-scripts" allow="autoplay"></iframe>
+        </dialog>
         <details open><summary>Network Overview</summary><div id="adminOverview"></div></details>
         <details open><summary>Station, Service and System Control</summary>
           <form id="operationsAction" class="operations-form">
@@ -218,7 +223,7 @@
   <script src="assets/js/borail-data.js"></script>
   <script src="assets/js/operations.js"></script>
   <script src="assets/js/operations-client.js"></script>
-  <script src="assets/js/admin-operations.js"></script>
+  <script src="assets/js/admin-operations.js?v=admin-game"></script>
   <script src="assets/js/settings.js"></script>
   <script src="assets/js/pwa.js?v=84"></script>
 </body>

@@ -1,0 +1,9 @@
+{
+  "name": "borail-admin-family-feud",
+  "main": "index.mjs",
+  "compatibility_date": "2026-11-05",
+  "workers_dev": true,
+  "preview_urls": false,
+  "services": [{ "binding": "OPERATIONS", "service": "borail-notifications" }],
+  "rules": [{ "type": "Text", "globs": ["**/private-board.html"], "fallthrough": false }]
+}

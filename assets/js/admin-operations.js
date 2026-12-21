@@ -8,6 +8,8 @@
   const login = byId('adminLogin');
   const password = byId('adminPassword');
   const dashboard = byId('operationsDashboard');
+  const game = byId('adminGame');
+  const gameFrame = game?.querySelector('iframe');
   const message = byId('adminMessage');
   const kind = byId('opsKind');
   const actionSelect = byId('opsAction');
@@ -37,6 +39,7 @@
   function signOut() {
     root.clearTimeout(sessionTimer);
     token = '';
+    closeGame();
     dashboard.hidden = true;
     byId('adminSignIn').hidden = false;
     byId('adminSignIn').setAttribute('aria-expanded', 'false');
@@ -45,6 +48,33 @@
     closeTrainEditor();
     byId('opsTrainResults').replaceChildren();
   }
+
+  function closeGame() {
+    if (game?.open) game.close();
+    gameFrame?.removeAttribute('srcdoc');
+  }
+  byId('closeAdminGame')?.addEventListener('click', closeGame);
+  game?.addEventListener('close', () => { if (!game.open) gameFrame.removeAttribute('srcdoc'); });
+  root.addEventListener('pagehide', closeGame);
+  byId('openAdminGame')?.addEventListener('click', runAction(byId('openAdminGame'), async () => {
+    const session = token;
+    if (!session) throw Error('Sign in to open the game.');
+    const response = await fetch('https://borail-admin-family-feud.borailmc-notifications.workers.dev/game', {
+      headers: { Authorization: `Bearer ${session}` },
+      credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30000)
+    });
+    if (session !== token) return;
+    if (response.status === 401) {
+      signOut();
+      throw Error('Your admin session expired. Sign in again.');
+    }
+    if (!response.ok) throw Error('The game could not load. Try again.');
+    const html = await response.text();
+    if (session !== token) return;
+    gameFrame.srcdoc = html;
+    game.showModal();
+    gameFrame.focus();
+  }));
 
   async function api(path, body) {
     const url = new URL(`${base}/admin/operations/${path}`);
