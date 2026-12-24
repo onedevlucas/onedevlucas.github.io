@@ -10,6 +10,8 @@
   const dashboard = byId('operationsDashboard');
   const game = byId('adminGame');
   const gameFrame = game?.querySelector('iframe');
+  const gameButton = byId('openAdminGame');
+  const gameAvailability = byId('adminGameAvailability');
   const message = byId('adminMessage');
   const kind = byId('opsKind');
   const actionSelect = byId('opsAction');
@@ -30,6 +32,7 @@
   let sessionTimer;
   let nextStopId = 0;
   let drag = null;
+  let openingGame = false;
 
   function choices(select, options, placeholder) {
     select.replaceChildren(...(placeholder ? [new Option(placeholder, '')] : []),
@@ -53,28 +56,54 @@
     if (game?.open) game.close();
     gameFrame?.removeAttribute('srcdoc');
   }
-  byId('closeAdminGame')?.addEventListener('click', closeGame);
-  game?.addEventListener('close', () => { if (!game.open) gameFrame.removeAttribute('srcdoc'); });
+  function refreshGameAvailability() {
+    const available = root.BORailAdminGameSeason?.isAvailable() === true;
+    if (gameButton) gameButton.disabled = !available || openingGame;
+    if (gameAvailability) gameAvailability.hidden = available;
+    return available;
+  }
+  game?.addEventListener('close', () => {
+    if (!game.open) gameFrame?.removeAttribute('srcdoc');
+  });
+  root.addEventListener('message', event => {
+    if (game?.open && event.source === gameFrame?.contentWindow && event.data === 'borail-close-admin-game') closeGame();
+  });
   root.addEventListener('pagehide', closeGame);
-  byId('openAdminGame')?.addEventListener('click', runAction(byId('openAdminGame'), async () => {
+  root.setInterval(refreshGameAvailability, 30000);
+  document.addEventListener('visibilitychange', refreshGameAvailability);
+  refreshGameAvailability();
+
+  gameButton?.addEventListener('click', async () => {
+    if (openingGame || !refreshGameAvailability()) return;
     const session = token;
-    if (!session) throw Error('Sign in to open the game.');
-    const response = await fetch('https://borail-admin-family-feud.borailmc-notifications.workers.dev/game', {
-      headers: { Authorization: `Bearer ${session}` },
-      credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30000)
-    });
-    if (session !== token) return;
-    if (response.status === 401) {
-      signOut();
-      throw Error('Your admin session expired. Sign in again.');
+    if (!session) return;
+    openingGame = true;
+    refreshGameAvailability();
+    message.textContent = '';
+    try {
+      const response = await fetch('https://borail-admin-family-feud.borailmc-notifications.workers.dev/game', {
+        headers: { Authorization: `Bearer ${session}` },
+        credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30000)
+      });
+      if (session !== token) return;
+      if (response.status === 401) {
+        signOut();
+        throw Error('Your admin session expired. Sign in again.');
+      }
+      if (response.status === 403) throw Error(await response.text());
+      if (!response.ok) throw Error('The game could not load. Try again.');
+      const html = await response.text();
+      if (session !== token || !refreshGameAvailability()) return;
+      gameFrame.srcdoc = html;
+      game.showModal();
+      gameFrame.focus();
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      openingGame = false;
+      refreshGameAvailability();
     }
-    if (!response.ok) throw Error('The game could not load. Try again.');
-    const html = await response.text();
-    if (session !== token) return;
-    gameFrame.srcdoc = html;
-    game.showModal();
-    gameFrame.focus();
-  }));
+  });
 
   async function api(path, body) {
     const url = new URL(`${base}/admin/operations/${path}`);
@@ -356,6 +385,7 @@
     byId('adminSignIn').hidden = true;
     login.hidden = true;
     dashboard.hidden = false;
+    refreshGameAvailability();
     redrawDraft();
     sessionTimer = root.setTimeout(() => {
       signOut();

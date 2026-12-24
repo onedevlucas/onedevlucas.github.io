@@ -99,8 +99,17 @@ try {
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Seoul' });
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    if (window !== window.top) return;
     const testParams = new URLSearchParams(location.search);
+    if (testParams.has('test-game')) {
+      const RealDate = Date;
+      window.gameTestNow = RealDate.parse('2026-12-01T04:59:59Z');
+      window.Date = class extends RealDate {
+        constructor(...args) { super(...(args.length ? args : [window.gameTestNow])); }
+        static now() { return window.gameTestNow; }
+      };
+    }
     if (testParams.has('test-splash')) sessionStorage.removeItem('borailSplashSeen');
     else sessionStorage.setItem('borailSplashSeen', 'true');
     if (testParams.has('test-arrivals-error')) {
@@ -137,6 +146,10 @@ try {
       }
       if (url.pathname.endsWith('/login')) return Promise.resolve(Response.json({ token: 'test', expiresAt: Date.now() + 60000 }));
       if (url.pathname.endsWith('/overview')) return Promise.resolve(Response.json({ ...snapshot, history: [] }));
+      if (url.pathname === '/game') {
+        window.gameRequests = (window.gameRequests || 0) + 1;
+        return Promise.resolve(new Response('<h1>Test game</h1><script>addEventListener("keydown",event=>{if(event.key==="Escape")parent.postMessage("borail-close-admin-game","*")})</script>'));
+      }
       if (url.pathname.endsWith('/runs')) return Promise.resolve(Response.json({ total: 1, runs: [{
         id: 'test-run-' + url.searchParams.get('date'), serviceId: 'F', isExpress: true,
         origin: 'Newkirk', destination: 'Whitebranch', locked: 2, departureMin: 500,
@@ -151,7 +164,7 @@ try {
       return Promise.resolve(Response.json({}));
     };
     window.confirm = () => true;
-  ` });
+  })();` });
   for (const width of [390, 1360]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 700 });
     await send('Page.navigate', { url: `${origin}/settings.html` });
@@ -217,6 +230,35 @@ try {
     await evaluate('document.getElementById("opsPublish").click(); true');
     await until('document.getElementById("adminMessage").textContent.includes("Revision 2 published")');
   }
+  await send('Page.navigate', { url: `${origin}/settings.html?test-game` });
+  await until('window.BORailOperationsClient?.synced === true');
+  await evaluate(`document.getElementById('adminSignIn').click();
+    document.getElementById('adminPassword').value = 'test';
+    document.getElementById('adminLogin').requestSubmit(); true`);
+  await until('!document.getElementById("operationsDashboard").hidden');
+  for (const [time, available] of [
+    ['2026-12-01T04:59:59Z', false],
+    ['2026-12-01T05:00:00Z', true],
+    ['2027-01-06T04:59:59Z', true],
+    ['2027-01-06T05:00:00Z', false]
+  ]) {
+    await evaluate(`window.gameTestNow = Date.parse('${time}');
+      document.dispatchEvent(new Event('visibilitychange')); true`);
+    assert.equal(await evaluate('!document.getElementById("openAdminGame").disabled'), available);
+    assert.equal(await evaluate('document.getElementById("adminGameAvailability").hidden'), available);
+  }
+  await evaluate('document.getElementById("openAdminGame").click(); true');
+  assert.equal(await evaluate('window.gameRequests || 0'), 0);
+  await evaluate(`window.gameTestNow = Date.parse('2026-12-24T15:00:00Z');
+    document.dispatchEvent(new Event('visibilitychange'));
+    document.getElementById('openAdminGame').click(); true`);
+  await until('document.getElementById("adminGame").open');
+  assert.equal(await evaluate('window.gameRequests'), 1);
+  assert.equal(await evaluate('!!document.getElementById("closeAdminGame")'), false);
+  await until('document.activeElement?.tagName === "IFRAME"');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await until('!document.getElementById("adminGame").open && !document.querySelector("#adminGame iframe").hasAttribute("srcdoc")');
   await send('Page.navigate', { url: `${origin}/status.html?closedStation=Newkirk` });
   await until('document.querySelector("[data-closed-station=Newkirk]")?.textContent.includes("Closed for construction")');
   await until('document.querySelector("#stationStatusList [data-closed-station=Newkirk]")?.open');
@@ -228,7 +270,7 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 700 });
     await send('Page.navigate', { url: `${origin}/status.html?closedStation=Oakville%20City%20Airport&test-splash&test-stations=${scenario}` });
     await until('!!document.querySelector("#splash-screen")');
-    assert.equal(await evaluate('document.querySelector("#splash-version").textContent'), 'V84 - 12/14/26');
+    assert.equal(await evaluate('document.querySelector("#splash-version").textContent'), 'V84F 12/24/26');
     const airport = `document.querySelector('[data-notice-id="airport"]')`;
     if (scenario === 'late') {
       await until('!document.querySelector("#splash-screen") && !!window.releaseOperations');
@@ -311,11 +353,13 @@ try {
   await until('document.querySelector(\'a[href="map-viewer.html?map=regular"] + .map-caption\')?.textContent === "7:30PM - 6:00AM & 9:30AM - 5:00PM Service Hours"');
   await until('!!navigator.serviceWorker.controller');
   assert.equal(await evaluate(`(async () => {
-    const cache = await caches.open('borail-v84');
+    const cache = await caches.open('borail-v84f');
     const assets = ['assets/js/time.js', 'assets/js/schedule.js', 'assets/js/timetable.js', 'assets/js/status.js',
-      'assets/css/timetable.css', 'assets/css/status.css', 'assets/js/pwa.js'];
+      'assets/css/timetable.css', 'assets/css/status.css'];
     const results = await Promise.all(assets.map(asset => cache.match(asset + '?v=84')));
-    return results.every(Boolean);
+    const gameAssets = ['assets/css/settings.css', 'assets/js/pwa.js', 'assets/js/admin-game-season.js', 'assets/js/admin-operations.js'];
+    const gameResults = await Promise.all(gameAssets.map(asset => cache.match(asset + '?v=84f')));
+    return results.every(Boolean) && gameResults.every(Boolean);
   })()`), true, 'Release-specific assets should be available offline');
   assert.deepEqual(exceptions, []);
   console.log('Verified operations, station alert expansion, timetable failure recovery, and timeline alignment at mobile and desktop widths.');

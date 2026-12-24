@@ -11,7 +11,7 @@
     const splash = document.createElement('div');
     splash.id = 'splash-screen';
     splash.setAttribute('role', 'status');
-    splash.innerHTML = '<img id="splash-logo" src="assets/images/branding/borail-logo.png" alt="BORail"><div id="splash-version">V84 - 12/14/26</div>';
+    splash.innerHTML = '<img id="splash-logo" src="assets/images/branding/borail-logo.png" alt="BORail"><div id="splash-version">V84F 12/24/26</div>';
     document.body.prepend(splash);
     const remove = () => {
       if (!splash.isConnected) return;

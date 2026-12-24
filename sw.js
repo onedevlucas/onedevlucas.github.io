@@ -1,4 +1,4 @@
-const CACHE_NAME = 'borail-v84';
+const CACHE_NAME = 'borail-v84f';
 const PUSH_META_CACHE = 'borail-push-meta-v1';
 const PUSH_META_URL = '/__borail_push_config__';
 
@@ -13,11 +13,17 @@ const VERSIONED_ASSETS = [
   'assets/js/timetable.js',
   'assets/js/live-map.js',
   'assets/js/status.js',
-  'assets/js/pwa.js',
   'assets/js/map-viewer.js',
   'assets/maps/borail-flatlands-rush-hour-map.pdf',
   'assets/maps/borail-flatlands-rush-hour-map.png'
 ].map(asset => `${asset}?v=84`);
+
+const FAMILY_FEUD_ASSETS = [
+  'assets/css/settings.css',
+  'assets/js/admin-game-season.js',
+  'assets/js/admin-operations.js',
+  'assets/js/pwa.js'
+].map(asset => `${asset}?v=84f`);
 
 const CORE_ASSETS = [
   './',
@@ -115,7 +121,8 @@ const CORE_ASSETS = [
   'assets/images/line-icons/g-local.png',
   'assets/images/line-icons/s-express.png',
   'assets/images/line-icons/s-local.png',
-  ...VERSIONED_ASSETS
+  ...VERSIONED_ASSETS,
+  ...FAMILY_FEUD_ASSETS
 ];
 
 self.addEventListener('install', (event) => {

@@ -1,4 +1,6 @@
 import board from './private-board.html';
+import '../assets/js/time.js';
+import '../assets/js/admin-game-season.js';
 
 const site = 'https://rideborailmc.net';
 
@@ -34,6 +36,9 @@ export default {
       if (!session.ok) return reply(503, 'Admin service unavailable.');
       const overview = await session.json();
       if (!Array.isArray(overview.history)) return reply(503, 'Admin service unavailable.');
+      if (!globalThis.BORailAdminGameSeason.isAvailable()) {
+        return reply(403, 'Available through Dec. 1st to Jan. 5th');
+      }
       return reply(200, board);
     } catch {
       return reply(503, 'Admin service unavailable.');
